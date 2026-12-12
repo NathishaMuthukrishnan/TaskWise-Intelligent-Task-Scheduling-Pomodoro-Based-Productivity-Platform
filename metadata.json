@@ -1,0 +1,8 @@
+{
+  "name": "TaskWise",
+  "description": "Organize Tasks. Manage Time. Stay Focused. Intelligent task scheduling, Pomodoro focus timer, calendar planner, and productivity analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
