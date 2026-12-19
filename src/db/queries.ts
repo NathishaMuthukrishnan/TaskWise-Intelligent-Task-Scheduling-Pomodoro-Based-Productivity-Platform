@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, ne } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, hasDatabaseConfig } from './index.ts';
 import { focusSessions, pomodoroStates, tasks, users } from './schema.ts';
 import {
   buildReschedulePlan,
@@ -46,27 +46,41 @@ export class NotFoundError extends Error {
   }
 }
 
+export class DatabaseConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DatabaseConfigError';
+  }
+}
+
 export async function getOrCreateUser(params: {
   uid: string;
   email: string;
   displayName?: string;
   photoUrl?: string;
 }): Promise<DbUser> {
+  if (!hasDatabaseConfig()) {
+    console.error(
+      'Database configuration missing: SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME must be configured.',
+    );
+    throw new DatabaseConfigError(
+      'The workspace database is temporarily unavailable. Please try again later.',
+    );
+  }
+
   try {
-    const existing = await db.select().from(users).where(eq(users.uid, params.uid)).limit(1);
     const result = await db
       .insert(users)
       .values({
         uid: params.uid,
         email: params.email,
-        displayName: params.displayName || existing[0]?.displayName || params.email.split('@')[0] || 'User',
-        photoUrl: params.photoUrl || existing[0]?.photoUrl || '',
+        displayName: params.displayName || params.email.split('@')[0] || 'User',
+        photoUrl: params.photoUrl || '',
       })
       .onConflictDoUpdate({
         target: users.uid,
         set: {
           email: params.email,
-          ...(params.displayName ? { displayName: params.displayName } : {}),
           ...(params.photoUrl ? { photoUrl: params.photoUrl } : {}),
         },
       })
@@ -88,7 +102,18 @@ export async function getOrCreateUser(params: {
 
     return user;
   } catch (error) {
+    const pgCode =
+      (error as { code?: string; cause?: { code?: string } })?.code ||
+      (error as { cause?: { code?: string } })?.cause?.code;
     console.error('Database user upsert failed:', error);
+    if (pgCode === '42P01') {
+      console.error(
+        'Database schema missing (42P01): run "npm run db:push" against the configured PostgreSQL database.',
+      );
+      throw new DatabaseConfigError(
+        'The workspace database is not initialized yet. Please try again later.',
+      );
+    }
     throw new Error('Database query failed. Please try again later.', { cause: error });
   }
 }
@@ -468,12 +493,24 @@ export async function savePomodoroState(
     }
 
     const [updated] = await db
-      .update(pomodoroStates)
-      .set({
-        ...patch,
+      .insert(pomodoroStates)
+      .values({
+        userId,
+        mode: patch.mode ?? 'focus',
+        status: patch.status ?? 'idle',
+        targetEndAt: patch.targetEndAt ?? null,
+        remainingSeconds: patch.remainingSeconds ?? 1500,
+        completedCycleCount: patch.completedCycleCount ?? 0,
+        activeTaskId: patch.activeTaskId ?? null,
         updatedAt: new Date(),
       })
-      .where(eq(pomodoroStates.userId, userId))
+      .onConflictDoUpdate({
+        target: pomodoroStates.userId,
+        set: {
+          ...patch,
+          updatedAt: new Date(),
+        },
+      })
       .returning();
 
     return updated;

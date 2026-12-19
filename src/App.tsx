@@ -474,7 +474,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleOpenNewTask(null)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              disabled={!userProfile}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New Task</span>
@@ -487,16 +488,43 @@ export default function App() {
           {workspaceError && (
             <div
               role="alert"
-              className="mb-6 p-4 rounded-xl border border-red-200 bg-red-50 flex items-center justify-between gap-4 text-sm text-red-800"
+              className="mb-6 p-4 rounded-xl border border-red-200 bg-red-50 flex flex-wrap items-center justify-between gap-4 text-sm text-red-800"
             >
               <span>{workspaceError}</span>
               <button
                 type="button"
-                onClick={() => void refreshAllData(analyticsDays)}
-                className="px-3 py-1 text-xs font-semibold bg-white border border-red-200 rounded-md hover:bg-red-100 cursor-pointer"
+                onClick={() => {
+                  setLoadingWorkspace(true);
+                  void refreshAllData(analyticsDays).finally(() => setLoadingWorkspace(false));
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-white border border-red-200 rounded-md hover:bg-red-100 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Retry
               </button>
+            </div>
+          )}
+
+          {!userProfile && !loadingWorkspace && workspaceError && (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-xl mx-auto text-center space-y-4">
+              <h2 className="font-display text-lg font-semibold text-slate-900">
+                Unable to load your workspace
+              </h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                TaskWise couldn&apos;t reach its workspace data right now. Please try reconnecting
+                in a moment.
+              </p>
+              <div className="pt-1 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoadingWorkspace(true);
+                    void refreshAllData(analyticsDays).finally(() => setLoadingWorkspace(false));
+                  }}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+                >
+                  Retry Connection
+                </button>
+              </div>
             </div>
           )}
 

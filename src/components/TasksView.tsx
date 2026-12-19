@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Pencil,
@@ -92,8 +92,9 @@ export function TasksView({
       });
   }, [tasks, search, statusFilter, categoryFilter, priorityFilter, sortBy]);
 
-  const openReschedulePreview = async () => {
-    setShowRescheduleModal(true);
+  const fetchedForOpenRef = useRef(false);
+
+  const loadReschedulePreview = useCallback(async () => {
     setLoadingPlan(true);
     try {
       const res = await api.rescheduleTasks(false);
@@ -104,6 +105,19 @@ export function TasksView({
     } finally {
       setLoadingPlan(false);
     }
+  }, [onNotify, setShowRescheduleModal]);
+
+  useEffect(() => {
+    if (showRescheduleModal && !fetchedForOpenRef.current) {
+      fetchedForOpenRef.current = true;
+      void loadReschedulePreview();
+    } else if (!showRescheduleModal) {
+      fetchedForOpenRef.current = false;
+    }
+  }, [showRescheduleModal, loadReschedulePreview]);
+
+  const openReschedulePreview = () => {
+    setShowRescheduleModal(true);
   };
 
   const applyReschedulePlan = async () => {

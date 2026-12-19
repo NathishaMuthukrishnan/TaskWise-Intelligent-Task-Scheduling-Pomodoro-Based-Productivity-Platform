@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   ConflictError,
+  DatabaseConfigError,
   NotFoundError,
   createUserTask,
   deleteUserTask,
@@ -45,6 +46,15 @@ async function resolveCurrentUser(req: AuthRequest) {
   return getOrCreateUser({ uid, email, displayName, photoUrl });
 }
 
+function handleServerError(res: express.Response, error: unknown, fallback: string) {
+  if (error instanceof DatabaseConfigError) {
+    res.status(503).json({ error: error.message });
+    return;
+  }
+  const message = error instanceof Error ? error.message : fallback;
+  res.status(500).json({ error: message });
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -60,8 +70,7 @@ async function startServer() {
       const user = await resolveCurrentUser(req);
       res.json({ user });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load profile';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to load profile');
     }
   });
 
@@ -123,8 +132,7 @@ async function startServer() {
       const updated = await updateUserPreferences(user.id, patch);
       res.json({ user: updated });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to update preferences';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to update preferences');
     }
   });
 
@@ -135,8 +143,7 @@ async function startServer() {
       const rows = await listUserTasks(user.id);
       res.json({ tasks: rows });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load tasks';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to load tasks');
     }
   });
 
@@ -196,8 +203,7 @@ async function startServer() {
         });
         return;
       }
-      const message = error instanceof Error ? error.message : 'Failed to create task';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to create task');
     }
   });
 
@@ -286,8 +292,7 @@ async function startServer() {
         });
         return;
       }
-      const message = error instanceof Error ? error.message : 'Failed to update task';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to update task');
     }
   });
 
@@ -307,8 +312,7 @@ async function startServer() {
         res.status(404).json({ error: error.message });
         return;
       }
-      const message = error instanceof Error ? error.message : 'Failed to delete task';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to delete task');
     }
   });
 
@@ -337,8 +341,7 @@ async function startServer() {
 
       res.json({ slots });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to suggest schedule slots';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to suggest schedule slots');
     }
   });
 
@@ -349,8 +352,7 @@ async function startServer() {
       const result = await previewOrApplyReschedule(user, apply);
       res.json(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to reschedule tasks';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to reschedule tasks');
     }
   });
 
@@ -361,8 +363,7 @@ async function startServer() {
       const state = await getPomodoroState(user);
       res.json({ state });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load timer state';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to load timer state');
     }
   });
 
@@ -397,8 +398,7 @@ async function startServer() {
       const state = await savePomodoroState(user.id, patch);
       res.json({ state });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save timer state';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to save timer state');
     }
   });
 
@@ -409,8 +409,7 @@ async function startServer() {
       const sessions = await listFocusSessions(user.id, limitCount);
       res.json({ sessions });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load focus sessions';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to load focus sessions');
     }
   });
 
@@ -443,8 +442,7 @@ async function startServer() {
 
       res.status(201).json({ session });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save focus session';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to save focus session');
     }
   });
 
@@ -457,8 +455,7 @@ async function startServer() {
       const analytics = await getProductivityAnalytics(user, days);
       res.json(analytics);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load productivity analytics';
-      res.status(500).json({ error: message });
+      handleServerError(res, error, 'Failed to load productivity analytics');
     }
   });
 
