@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, ne } from 'drizzle-orm';
 import { db, hasDatabaseConfig } from './index.ts';
+import { initializeDatabase } from './init.ts';
 import { focusSessions, pomodoroStates, tasks, users } from './schema.ts';
 import {
   buildReschedulePlan,
@@ -53,6 +54,46 @@ export class DatabaseConfigError extends Error {
   }
 }
 
+async function upsertUserAndPomodoroState(params: {
+  uid: string;
+  email: string;
+  displayName?: string;
+  photoUrl?: string;
+}): Promise<DbUser> {
+  const result = await db
+    .insert(users)
+    .values({
+      uid: params.uid,
+      email: params.email,
+      displayName: params.displayName || params.email.split('@')[0] || 'User',
+      photoUrl: params.photoUrl || '',
+    })
+    .onConflictDoUpdate({
+      target: users.uid,
+      set: {
+        email: params.email,
+        ...(params.photoUrl ? { photoUrl: params.photoUrl } : {}),
+      },
+    })
+    .returning();
+
+  const user = result[0];
+
+  // Ensure a pomodoro_states row exists for this user
+  await db
+    .insert(pomodoroStates)
+    .values({
+      userId: user.id,
+      mode: 'focus',
+      status: 'idle',
+      remainingSeconds: user.focusMinutes * 60,
+      completedCycleCount: 0,
+    })
+    .onConflictDoNothing({ target: pomodoroStates.userId });
+
+  return user;
+}
+
 export async function getOrCreateUser(params: {
   uid: string;
   email: string;
@@ -61,7 +102,7 @@ export async function getOrCreateUser(params: {
 }): Promise<DbUser> {
   if (!hasDatabaseConfig()) {
     console.error(
-      'Database configuration missing: SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME must be configured.',
+      'Database configuration missing: set DATABASE_URL or SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME.',
     );
     throw new DatabaseConfigError(
       'The workspace database is temporarily unavailable. Please try again later.',
@@ -69,51 +110,30 @@ export async function getOrCreateUser(params: {
   }
 
   try {
-    const result = await db
-      .insert(users)
-      .values({
-        uid: params.uid,
-        email: params.email,
-        displayName: params.displayName || params.email.split('@')[0] || 'User',
-        photoUrl: params.photoUrl || '',
-      })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: {
-          email: params.email,
-          ...(params.photoUrl ? { photoUrl: params.photoUrl } : {}),
-        },
-      })
-      .returning();
-
-    const user = result[0];
-
-    // Ensure a pomodoro_states row exists for this user
-    await db
-      .insert(pomodoroStates)
-      .values({
-        userId: user.id,
-        mode: 'focus',
-        status: 'idle',
-        remainingSeconds: user.focusMinutes * 60,
-        completedCycleCount: 0,
-      })
-      .onConflictDoNothing({ target: pomodoroStates.userId });
-
-    return user;
+    return await upsertUserAndPomodoroState(params);
   } catch (error) {
     const pgCode =
       (error as { code?: string; cause?: { code?: string } })?.code ||
       (error as { cause?: { code?: string } })?.cause?.code;
-    console.error('Database user upsert failed:', error);
     if (pgCode === '42P01') {
+      console.warn('Database schema missing (42P01); attempting automatic initialization...');
+      const initResult = await initializeDatabase({ force: true });
+      if (initResult.initialized) {
+        try {
+          return await upsertUserAndPomodoroState(params);
+        } catch (retryError) {
+          console.error('Database user upsert retry failed after initialization:', retryError);
+          throw new Error('Database query failed. Please try again later.', { cause: retryError });
+        }
+      }
       console.error(
-        'Database schema missing (42P01): run "npm run db:push" against the configured PostgreSQL database.',
+        'Database schema missing (42P01): run "npm run db:push" or "npm run db:init" against the configured PostgreSQL database.',
       );
       throw new DatabaseConfigError(
         'The workspace database is not initialized yet. Please try again later.',
       );
     }
+    console.error('Database user upsert failed:', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
   }
 }

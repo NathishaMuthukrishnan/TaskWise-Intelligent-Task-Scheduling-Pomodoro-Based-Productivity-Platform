@@ -4,6 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { hasDatabaseConfig } from './src/db/index.ts';
+import { initializeDatabase, isDatabaseInitialized } from './src/db/init.ts';
 import {
   ConflictError,
   DatabaseConfigError,
@@ -56,12 +58,32 @@ function handleServerError(res: express.Response, error: unknown, fallback: stri
 }
 
 async function startServer() {
+  if (hasDatabaseConfig()) {
+    const dbInit = await initializeDatabase();
+    if (!dbInit.initialized) {
+      console.warn(
+        'Database was not ready during startup; TaskWise will retry initialization when requests arrive.',
+      );
+    }
+  } else {
+    console.warn(
+      'Database environment variables are not configured; database-backed endpoints will return 503 until configured.',
+    );
+  }
+
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'taskwise' });
+    res.json({
+      status: 'ok',
+      service: 'taskwise',
+      database: {
+        configured: hasDatabaseConfig(),
+        initialized: isDatabaseInitialized(),
+      },
+    });
   });
 
   // Current user profile & preferences

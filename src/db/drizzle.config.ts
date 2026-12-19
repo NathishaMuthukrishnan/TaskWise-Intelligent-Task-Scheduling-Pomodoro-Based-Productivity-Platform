@@ -1,38 +1,46 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
+import { resolveDatabaseConfig } from './config.ts';
 
 dotenv.config();
 
-const sqlHost = process.env['SQL_HOST'];
-const sqlDbName = process.env['SQL_DB_NAME'];
-const user = process.env['SQL_ADMIN_USER'] || process.env['SQL_USER'];
-const password = process.env['SQL_ADMIN_PASSWORD'] || process.env['SQL_PASSWORD'];
-const isUnixSocket = Boolean(sqlHost && sqlHost.startsWith('/'));
-const rawPort = process.env['SQL_PORT'];
-const port = !isUnixSocket && rawPort ? Number(rawPort) : undefined;
-const sslEnv = process.env['SQL_SSL']?.toLowerCase();
-const isLocalHost = sqlHost === 'localhost' || sqlHost === '127.0.0.1';
-const useSsl =
-  sslEnv === 'true' ||
-  (sslEnv !== 'false' && !isUnixSocket && Boolean(sqlHost) && !isLocalHost);
+const config = resolveDatabaseConfig({ preferAdmin: true });
+const isOfflineCommand = process.argv.some(
+  (arg) => arg === 'generate' || arg === 'check',
+);
 
-if (!sqlHost) throw new Error('SQL_HOST must be set in environment variables.');
-if (!sqlDbName) throw new Error('SQL_DB_NAME must be set in environment variables.');
-if (!user) throw new Error('SQL_ADMIN_USER or SQL_USER must be set in environment variables.');
-if (!password) throw new Error('SQL_ADMIN_PASSWORD or SQL_PASSWORD must be set in environment variables.');
+if (!config && !isOfflineCommand) {
+  throw new Error(
+    'Database configuration missing. Set DATABASE_URL or all of SQL_HOST, SQL_DB_NAME, SQL_USER (or SQL_ADMIN_USER), and SQL_PASSWORD (or SQL_ADMIN_PASSWORD).',
+  );
+}
+
+const dbCredentials =
+  config?.mode === 'url'
+    ? {
+        url: config.connectionString,
+        ssl: config.ssl ? { rejectUnauthorized: false } : false,
+      }
+    : config?.mode === 'params'
+      ? {
+          host: config.host,
+          ...(config.port ? { port: config.port } : {}),
+          user: config.user,
+          password: config.password,
+          database: config.database,
+          ssl: config.ssl ? { rejectUnauthorized: false } : false,
+        }
+      : {
+          host: 'localhost',
+          database: 'postgres',
+          ssl: false,
+        };
 
 export default defineConfig({
   schema: './src/db/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
   schemaFilter: ['public'],
-  dbCredentials: {
-    host: sqlHost,
-    ...(port && Number.isInteger(port) ? { port } : {}),
-    user,
-    password,
-    database: sqlDbName,
-    ssl: useSsl ? { rejectUnauthorized: false } : false,
-  },
+  dbCredentials,
   verbose: true,
 });
